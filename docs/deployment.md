@@ -62,6 +62,10 @@ CANIO_REMOTE_CDP_ENDPOINT=ws://chrome-renderer.internal:9222/devtools/browser/<i
 
 In this mode Stagehand still owns the render contract, queues, artifacts, retries, and status endpoints. Only the browser process moves outside the local runtime.
 
+For a hosted Chromium endpoint, set `CANIO_REMOTE_CDP_ENDPOINT` to the complete browser-level `wss://` URL, including the provider's path and query. For example, use the private CDP link from a dedicated [Cloudbrowser virtual browser](https://cloudbrowser.tv/virtual-browser). Stagehand connects to explicit WebSocket endpoints directly. Use an HTTP URL to ask a self-hosted Chrome for its discovery endpoint. Treat the complete WebSocket URL as a credential if it includes access information.
+
+Run a small PDF render before using a hosted endpoint in production. For a document that sets `window.__CANIO_READY__` once its content is complete, use `--ready-settle-frames 0` on the standalone Stagehand runtime if Chrome's remote tab cannot deliver animation frames. Verify animation-dependent documents with their actual rendering settings.
+
 Use `local-cdp` when you need to fall back to the direct CDP local renderer:
 
 ```dotenv
@@ -104,13 +108,9 @@ Operational notes:
 
 ## Browser Requirements
 
-No matter which mode you choose, Canio depends on a working Chromium executable.
+Canio needs a working Chromium browser. The `rod-cdp` and `local-cdp` drivers run it on the Stagehand host. The `remote-cdp` driver reaches an already running browser through CDP.
 
-Check these first:
-
-1. The runtime host can execute Chrome or Chromium.
-2. `CANIO_CHROMIUM_PATH` is set if auto-detection is not reliable on that host.
-3. Locked-down Linux hosts only use `CANIO_CHROMIUM_NO_SANDBOX=true` when sandboxing cannot work.
+For the local drivers, check that the Stagehand host can run Chrome or Chromium and set `CANIO_CHROMIUM_PATH` if auto-detection is unreliable. The sandbox setting applies only when Stagehand launches Chrome locally.
 
 ## State, Logs, And Replay
 

@@ -2,8 +2,11 @@ package browser
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -18,6 +21,7 @@ import (
 	"github.com/go-rod/rod"
 	"github.com/go-rod/rod/lib/launcher"
 	"github.com/go-rod/rod/lib/proto"
+	"github.com/gobwas/ws"
 	"github.com/oxhq/canio/runtime/stagehand/internal/config"
 )
 
@@ -71,6 +75,9 @@ func (f processFactory) Start(ctx context.Context, id int) (BrowserProcess, erro
 	); err != nil {
 		browserEnd()
 		started.allocatorEnd()
+		if started.remoteCDP {
+			return nil, remoteStartupError(err)
+		}
 		return nil, err
 	}
 
@@ -91,6 +98,7 @@ type allocatorStart struct {
 	targetID     string
 	rodBrowser   *rod.Browser
 	rodPage      *rod.Page
+	remoteCDP    bool
 }
 
 func (f processFactory) newAllocator(ctx context.Context, id int) (*allocatorStart, error) {
@@ -110,13 +118,53 @@ func (f processFactory) newAllocator(ctx context.Context, id int) (*allocatorSta
 		return &allocatorStart{allocatorCtx: allocatorCtx, allocatorEnd: allocatorEnd}, nil
 	case rendererDriverRemoteCDP:
 		endpoint := strings.TrimSpace(f.config.RemoteCDPEndpoint)
-		allocatorCtx, allocatorEnd := chromedp.NewRemoteAllocator(backgroundBoundContext(ctx), endpoint)
-		return &allocatorStart{allocatorCtx: allocatorCtx, allocatorEnd: allocatorEnd}, nil
+		var opts []chromedp.RemoteAllocatorOption
+		if directRemoteCDP(endpoint) {
+			opts = append(opts, chromedp.NoModifyURL)
+		}
+		allocatorCtx, allocatorEnd := chromedp.NewRemoteAllocator(backgroundBoundContext(ctx), endpoint, opts...)
+		return &allocatorStart{allocatorCtx: allocatorCtx, allocatorEnd: allocatorEnd, remoteCDP: true}, nil
 	case rendererDriverRodCDP:
 		return newRodAllocator(ctx, f.config, id)
 	default:
 		return nil, fmt.Errorf("unsupported renderer driver %q", driver)
 	}
+}
+
+// A WebSocket with an explicit path or query is already an endpoint. Keep the
+// provider's URL intact; bare addresses still use Chrome's HTTP discovery.
+func directRemoteCDP(endpoint string) bool {
+	parsed, err := url.Parse(endpoint)
+	if err != nil || parsed.Host == "" || (parsed.Scheme != "ws" && parsed.Scheme != "wss") {
+		return false
+	}
+
+	return (parsed.Path != "" && parsed.Path != "/") || parsed.RawQuery != ""
+}
+
+// A remote startup error can quote the configured or discovered URL. Report
+// stable causes without forwarding endpoint text or a provider response body.
+func remoteStartupError(err error) error {
+	switch {
+	case errors.Is(err, context.Canceled):
+		return fmt.Errorf("remote CDP startup: %w", context.Canceled)
+	case errors.Is(err, context.DeadlineExceeded):
+		return fmt.Errorf("remote CDP startup: %w", context.DeadlineExceeded)
+	}
+
+	var upgradeStatus ws.StatusError
+	if errors.As(err, &upgradeStatus) {
+		return fmt.Errorf("remote CDP WebSocket upgrade failed (HTTP %d)", int(upgradeStatus))
+	}
+
+	var networkErr net.Error
+	if errors.As(err, &networkErr) && networkErr.Timeout() {
+		return errors.New("remote CDP connection timed out")
+	}
+	if strings.HasPrefix(err.Error(), "could not dial ") {
+		return errors.New("could not connect to the remote CDP WebSocket")
+	}
+	return errors.New("could not initialize the remote CDP session")
 }
 
 func normalizeRendererDriver(cfg config.RuntimeConfig) (string, error) {
