@@ -45,6 +45,7 @@ CANIO_RUNTIME_STARTUP_TIMEOUT=30</code></pre>
         <pre class="code-block"><code>CANIO_RENDERER_DRIVER=remote-cdp
 CANIO_REMOTE_CDP_ENDPOINT=ws://chrome-renderer.internal:9222/devtools/browser/&lt;id&gt;</code></pre>
         <p>With a hosted browser such as <a href="https://cloudbrowser.tv/virtual-browser">Cloudbrowser</a>, use the complete browser-level <code>wss://</code> link for a dedicated Chrome session. Preserve the path and query and keep the link private if it grants access. Use an HTTP URL for browser discovery on a self-hosted Chrome instance.</p>
+        <p>Verify a sample PDF after checking the connection. If the remote tab does not deliver animation frames, an explicitly ready HTML document can be tested with Stagehand's <code>--ready-settle-frames 0</code> option and the <code>window.__CANIO_READY__</code> flag.</p>
 
         <h2>Direct CDP fallback</h2>
         <p>Rod is the default local renderer in v1.0.6. Use direct CDP only as an explicit fallback after validating your documents.</p>
