@@ -2,6 +2,10 @@
 
 All notable changes to Canio are documented in this file.
 
+## Unreleased
+
+- Preserve explicit remote CDP WebSocket paths and query strings. Bare addresses and HTTP URLs still use browser discovery.
+
 ## [1.0.6] - 2026-05-18
 
 Release-surface refresh for the public project page and README demo.

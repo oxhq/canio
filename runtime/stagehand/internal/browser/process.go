@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -110,13 +111,28 @@ func (f processFactory) newAllocator(ctx context.Context, id int) (*allocatorSta
 		return &allocatorStart{allocatorCtx: allocatorCtx, allocatorEnd: allocatorEnd}, nil
 	case rendererDriverRemoteCDP:
 		endpoint := strings.TrimSpace(f.config.RemoteCDPEndpoint)
-		allocatorCtx, allocatorEnd := chromedp.NewRemoteAllocator(backgroundBoundContext(ctx), endpoint)
+		var opts []chromedp.RemoteAllocatorOption
+		if directRemoteCDP(endpoint) {
+			opts = append(opts, chromedp.NoModifyURL)
+		}
+		allocatorCtx, allocatorEnd := chromedp.NewRemoteAllocator(backgroundBoundContext(ctx), endpoint, opts...)
 		return &allocatorStart{allocatorCtx: allocatorCtx, allocatorEnd: allocatorEnd}, nil
 	case rendererDriverRodCDP:
 		return newRodAllocator(ctx, f.config, id)
 	default:
 		return nil, fmt.Errorf("unsupported renderer driver %q", driver)
 	}
+}
+
+// A WebSocket with an explicit path or query is already an endpoint. Keep the
+// provider's URL intact; bare addresses still use Chrome's HTTP discovery.
+func directRemoteCDP(endpoint string) bool {
+	parsed, err := url.Parse(endpoint)
+	if err != nil || parsed.Host == "" || (parsed.Scheme != "ws" && parsed.Scheme != "wss") {
+		return false
+	}
+
+	return (parsed.Path != "" && parsed.Path != "/") || parsed.RawQuery != ""
 }
 
 func normalizeRendererDriver(cfg config.RuntimeConfig) (string, error) {
